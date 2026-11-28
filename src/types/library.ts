@@ -33,6 +33,7 @@ export interface Book {
   coverUrl: string;
   shelfLocation: string;
   publishedYear: number;
+  totalPages: number;
   totalCopies: number;
   availableCopies: number;
   isSample: boolean;
@@ -131,6 +132,34 @@ export interface PopularBookStat {
   totalCopies: number;
 }
 
+export interface DepartmentStat {
+  department: string;
+  totalLoans: number;
+  activeLoans: number;
+  overdueLoans: number;
+}
+
+export interface WaitlistDemandStat {
+  bookId: string;
+  title: string;
+  author: string;
+  availableCopies: number;
+  totalCopies: number;
+  waitingCount: number;
+  readyCount: number;
+}
+
+export interface AdvancedAnalytics {
+  onTimeReturnRate: number;
+  avgLoanDays: number;
+  utilizationRate: number;
+  totalPagesLogged: number;
+  completedBooksCount: number;
+  activeReservationsCount: number;
+  departmentStats: DepartmentStat[];
+  waitlistDemand: WaitlistDemandStat[];
+}
+
 export interface ReportsData {
   monthlyTrends: MonthlyStat[];
   popularBooks: PopularBookStat[];
@@ -142,4 +171,67 @@ export interface ReportsData {
     totalCopies: number;
     activeLoans: number;
   };
+  advanced: AdvancedAnalytics;
 }
+
+export interface BookRecommendation {
+  book: Book;
+  reason: string;
+  matchTag: string;
+}
+
+export type ReadingStatus = 'not_started' | 'reading' | 'completed';
+
+export interface ReadingProgress {
+  id: string;
+  userId: string;
+  bookId: string;
+  bookTitle: string;
+  bookAuthor: string;
+  bookCoverUrl: string;
+  categoryName: string;
+  currentPage: number;
+  totalPages: number;
+  percentComplete: number;
+  status: ReadingStatus;
+  notes: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  updatedAt: string;
+}
+
+export type ReservationStatus = 'waiting' | 'ready_for_pickup' | 'fulfilled' | 'cancelled' | 'expired';
+
+export interface BookReservation {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  bookAuthor: string;
+  bookIsbn: string;
+  bookAvailableCopies: number;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userStudentId: string | null;
+  status: ReservationStatus;
+  queuePosition: number;
+  totalWaitingForBook: number;
+  reservedAt: string;
+  readyAt: string | null;
+  expiresAt: string | null;
+  fulfilledAt: string | null;
+}
+
+export interface Achievement {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  iconName: string;
+  metricLabel: string;
+  targetValue: number;
+  currentValue: number;
+  unlocked: boolean;
+  unlockedAt: string | null;
+}
+

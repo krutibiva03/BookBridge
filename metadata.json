@@ -2,5 +2,7 @@
   "name": "BookBridge",
   "description": "Academic and institutional library management system for catalog discovery, circulation workflows, member records, and analytics.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

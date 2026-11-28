@@ -124,9 +124,67 @@ export function initDatabase() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS reading_progress (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      current_page INTEGER NOT NULL DEFAULT 0 CHECK (current_page >= 0),
+      total_pages INTEGER NOT NULL DEFAULT 320 CHECK (total_pages >= 1),
+      status TEXT NOT NULL DEFAULT 'reading' CHECK (status IN ('not_started', 'reading', 'completed')),
+      notes TEXT NOT NULL DEFAULT '',
+      started_at TEXT,
+      completed_at TEXT,
+      updated_at TEXT NOT NULL,
+      UNIQUE (user_id, book_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reading_progress_user ON reading_progress(user_id);
+
+    CREATE TABLE IF NOT EXISTS book_reservations (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'ready_for_pickup', 'fulfilled', 'cancelled', 'expired')),
+      queue_position INTEGER NOT NULL DEFAULT 1,
+      reserved_at TEXT NOT NULL,
+      ready_at TEXT,
+      expires_at TEXT,
+      fulfilled_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_book_reservations_queue ON book_reservations(book_id, status, reserved_at);
+    CREATE INDEX IF NOT EXISTS idx_book_reservations_user ON book_reservations(user_id, status);
+
+    CREATE TABLE IF NOT EXISTS achievements (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      icon_name TEXT NOT NULL DEFAULT 'award',
+      metric_label TEXT NOT NULL DEFAULT 'Progress',
+      target_value INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS user_achievements (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      achievement_id TEXT NOT NULL REFERENCES achievements(id) ON DELETE CASCADE,
+      unlocked_at TEXT NOT NULL,
+      UNIQUE (user_id, achievement_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(user_id);
   `);
 
+  // Non-destructive column migration for existing SQLite databases
+  const bookCols = db.prepare(`PRAGMA table_info(books)`).all() as { name: string }[];
+  if (!bookCols.some((c) => c.name === 'total_pages')) {
+    db.exec(`ALTER TABLE books ADD COLUMN total_pages INTEGER NOT NULL DEFAULT 320;`);
+  }
+
   seedSampleData();
+  seedAchievements();
 }
 
 export function runInTransaction<T>(fn: () => T): T {
@@ -665,4 +723,177 @@ function seedSampleData() {
       createdAt: daysFromNowIso(-2),
     });
   });
+}
+
+function seedAchievements() {
+  const milestones = [
+    {
+      id: 'ach-first-chapter',
+      code: 'first_chapter',
+      title: 'First Chapter',
+      description: 'Start tracking reading progress on your first library book.',
+      iconName: 'book-open',
+      metricLabel: 'Tracked books',
+      targetValue: 1,
+    },
+    {
+      id: 'ach-cover-to-cover',
+      code: 'cover_to_cover',
+      title: 'Cover to Cover',
+      description: 'Complete your first book in the reading progress tracker.',
+      iconName: 'check-circle',
+      metricLabel: 'Completed books',
+      targetValue: 1,
+    },
+    {
+      id: 'ach-triple-crown',
+      code: 'triple_crown',
+      title: 'Triple Crown Reader',
+      description: 'Finish reading 3 books across the BookBridge collection.',
+      iconName: 'award',
+      metricLabel: 'Completed books',
+      targetValue: 3,
+    },
+    {
+      id: 'ach-scholarly-quintet',
+      code: 'scholarly_quintet',
+      title: 'Scholarly Quintet',
+      description: 'Complete 5 full volumes recorded in your reading log.',
+      iconName: 'trophy',
+      metricLabel: 'Completed books',
+      targetValue: 5,
+    },
+    {
+      id: 'ach-cross-disciplinary',
+      code: 'cross_disciplinary',
+      title: 'Cross-Disciplinary Explorer',
+      description: 'Borrow or track books across at least 3 different academic categories.',
+      iconName: 'compass',
+      metricLabel: 'Categories explored',
+      targetValue: 3,
+    },
+    {
+      id: 'ach-punctual-patron',
+      code: 'punctual_patron',
+      title: 'Punctual Patron',
+      description: 'Return 3 borrowed books on or before their scheduled due dates.',
+      iconName: 'clock',
+      metricLabel: 'On-time returns',
+      targetValue: 3,
+    },
+    {
+      id: 'ach-page-turner',
+      code: 'page_turner',
+      title: 'Page Turner',
+      description: 'Log at least 500 pages read across your library books.',
+      iconName: 'layers',
+      metricLabel: 'Pages logged',
+      targetValue: 500,
+    },
+    {
+      id: 'ach-deep-scholar',
+      code: 'deep_scholar',
+      title: 'Deep Scholar',
+      description: 'Log at least 1,500 pages read in your personal reading tracker.',
+      iconName: 'sparkles',
+      metricLabel: 'Pages logged',
+      targetValue: 1500,
+    },
+  ];
+
+  const stmt = db.prepare(
+    `INSERT OR IGNORE INTO achievements (id, code, title, description, icon_name, metric_label, target_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+  for (const m of milestones) {
+    stmt.run(m.id, m.code, m.title, m.description, m.iconName, m.metricLabel, m.targetValue);
+  }
+}
+
+export function getUserReadingMetrics(userId: string) {
+  const progressAgg = db
+    .prepare(
+      `SELECT COUNT(*) as tracked_count,
+              COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_count,
+              COALESCE(SUM(current_page), 0) as total_pages
+       FROM reading_progress
+       WHERE user_id = ?`
+    )
+    .get(userId) as { tracked_count: number; completed_count: number; total_pages: number };
+
+  const catAgg = db
+    .prepare(
+      `SELECT COUNT(DISTINCT b.category_id) as cat_count
+       FROM books b
+       WHERE b.category_id IS NOT NULL AND (
+         b.id IN (SELECT book_id FROM borrow_records WHERE user_id = ?)
+         OR b.id IN (SELECT book_id FROM reading_progress WHERE user_id = ?)
+       )`
+    )
+    .get(userId, userId) as { cat_count: number };
+
+  const onTimeAgg = db
+    .prepare(
+      `SELECT COUNT(*) as on_time_count
+       FROM borrow_records
+       WHERE user_id = ? AND status = 'returned' AND returned_at IS NOT NULL AND returned_at <= due_date`
+    )
+    .get(userId) as { on_time_count: number };
+
+  return {
+    trackedBooks: Number(progressAgg.tracked_count ?? 0),
+    completedBooks: Number(progressAgg.completed_count ?? 0),
+    totalPages: Number(progressAgg.total_pages ?? 0),
+    categoriesExplored: Number(catAgg.cat_count ?? 0),
+    onTimeReturns: Number(onTimeAgg.on_time_count ?? 0),
+  };
+}
+
+export function evaluateAndUnlockAchievements(userId: string): { code: string; title: string }[] {
+  const metrics = getUserReadingMetrics(userId);
+  const all = db.prepare(`SELECT * FROM achievements`).all() as {
+    id: string;
+    code: string;
+    title: string;
+    target_value: number;
+  }[];
+
+  const valueForCode = (code: string): number => {
+    switch (code) {
+      case 'first_chapter':
+        return metrics.trackedBooks;
+      case 'cover_to_cover':
+      case 'triple_crown':
+      case 'scholarly_quintet':
+        return metrics.completedBooks;
+      case 'cross_disciplinary':
+        return metrics.categoriesExplored;
+      case 'punctual_patron':
+        return metrics.onTimeReturns;
+      case 'page_turner':
+      case 'deep_scholar':
+        return metrics.totalPages;
+      default:
+        return 0;
+    }
+  };
+
+  const newlyUnlocked: { code: string; title: string }[] = [];
+  const now = new Date().toISOString();
+
+  for (const ach of all) {
+    if (valueForCode(ach.code) >= ach.target_value) {
+      const res = db
+        .prepare(
+          `INSERT OR IGNORE INTO user_achievements (id, user_id, achievement_id, unlocked_at)
+           VALUES (?, ?, ?, ?)`
+        )
+        .run(crypto.randomUUID(), userId, ach.id, now);
+      if (res.changes > 0) {
+        newlyUnlocked.push({ code: ach.code, title: ach.title });
+      }
+    }
+  }
+
+  return newlyUnlocked;
 }

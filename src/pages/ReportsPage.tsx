@@ -55,6 +55,14 @@ export function ReportsPage({
         (c) =>
           `Inventory,"${c.name.replace(/"/g, '""')}",Titles:${c.bookCount},Available:${c.availableCopies},Total:${c.totalCopies}`
       ),
+      ...reports.advanced.departmentStats.map(
+        (d) =>
+          `Department Engagement,"${d.department.replace(/"/g, '""')}",TotalLoans:${d.totalLoans},Active:${d.activeLoans},Overdue:${d.overdueLoans}`
+      ),
+      ...reports.advanced.waitlistDemand.map(
+        (w) =>
+          `Waitlist Demand,"${w.title.replace(/"/g, '""')}","${w.author.replace(/"/g, '""')}",Waiting:${w.waitingCount},Held:${w.readyCount}`
+      ),
     ];
 
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -178,6 +186,136 @@ export function ReportsPage({
               </table>
             </div>
           </section>
+
+          {/* Advanced Library Analytics KPIs */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <p className="text-xs text-slate-500">On-Time Return Rate</p>
+              <p className="mt-1.5 text-2xl font-semibold text-emerald-700 font-mono tabular-nums">
+                {reports.advanced.onTimeReturnRate}%
+              </p>
+              <p className="text-[11px] text-slate-400 mt-1">Returned on or before due date</p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <p className="text-xs text-slate-500">Avg. Loan Duration</p>
+              <p className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+                {reports.advanced.avgLoanDays}d
+              </p>
+              <p className="text-[11px] text-slate-400 mt-1">Across completed returns</p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <p className="text-xs text-slate-500">Collection Utilization</p>
+              <p className="mt-1.5 text-2xl font-semibold text-violet-700 font-mono tabular-nums">
+                {reports.advanced.utilizationRate}%
+              </p>
+              <p className="text-[11px] text-slate-400 mt-1">Physical copies currently in use</p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <p className="text-xs text-slate-500">Reader Pages Logged</p>
+              <p className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+                {reports.advanced.totalPagesLogged.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-1 font-mono tabular-nums">
+                {reports.advanced.completedBooksCount} finished · {reports.advanced.activeReservationsCount} queued
+              </p>
+            </div>
+          </div>
+
+          {/* Departmental Borrowing & Waitlist Acquisition Insights */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <section className="lg:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200">
+                <h2 className="text-base font-semibold text-slate-900">Departmental Borrowing Breakdown</h2>
+                <p className="text-xs text-slate-500">Circulation volume and overdue exposure by academic department</p>
+              </div>
+              {reports.advanced.departmentStats.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">No departmental borrowing data yet.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
+                      <tr>
+                        <th className="py-3 px-6 font-medium">Department</th>
+                        <th className="py-3 px-4 font-medium text-right">Total Loans</th>
+                        <th className="py-3 px-4 font-medium text-right">Active</th>
+                        <th className="py-3 px-6 font-medium text-right">Overdue</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {reports.advanced.departmentStats.map((dept) => (
+                        <tr key={dept.department} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-6 font-medium text-slate-900">{dept.department}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900">
+                            {dept.totalLoans}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600">
+                            {dept.activeLoans}
+                          </td>
+                          <td
+                            className={`py-3 px-6 text-right font-mono tabular-nums font-semibold ${
+                              dept.overdueLoans > 0 ? 'text-red-700' : 'text-slate-500'
+                            }`}
+                          >
+                            {dept.overdueLoans}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="lg:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200">
+                <h2 className="text-base font-semibold text-slate-900">Waitlist Demand &amp; Acquisition Signals</h2>
+                <p className="text-xs text-slate-500">Titles with active queues or reserved shelf holds</p>
+              </div>
+              {reports.advanced.waitlistDemand.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  No titles currently have active waiting lists or holds.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
+                      <tr>
+                        <th className="py-3 px-6 font-medium">Title</th>
+                        <th className="py-3 px-4 font-medium text-right">Waiting</th>
+                        <th className="py-3 px-4 font-medium text-right">Held</th>
+                        <th className="py-3 px-6 font-medium text-right">Stock</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {reports.advanced.waitlistDemand.map((w) => (
+                        <tr key={w.bookId} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-6">
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(`/books/${w.bookId}`)}
+                              className="font-medium text-slate-900 hover:text-violet-800 text-left cursor-pointer"
+                            >
+                              {w.title}
+                            </button>
+                            <p className="text-xs text-slate-500">{w.author}</p>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-amber-700">
+                            {w.waitingCount}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-violet-700 font-semibold">
+                            {w.readyCount}
+                          </td>
+                          <td className="py-3 px-6 text-right font-mono tabular-nums text-xs text-slate-600">
+                            {w.availableCopies}/{w.totalCopies}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
 
           {/* Overdue Records */}
           <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">

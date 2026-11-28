@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, CheckCircle2, Clock, Send, XCircle } from 'lucide-react';
+import { CalendarClock, Check, CheckCircle2, Clock, Send, XCircle } from 'lucide-react';
 import { DashboardLayout } from '../components/DashboardLayout.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import { api, type MemberWithCounts } from '../lib/api.ts';
-import type { Book, BorrowRecord, BorrowRequest } from '../types/library.ts';
+import type { Book, BookReservation, BorrowRecord, BorrowRequest } from '../types/library.ts';
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -24,6 +24,7 @@ export function CirculationPage({
   const { showToast } = useToast();
 
   const [requests, setRequests] = useState<BorrowRequest[]>([]);
+  const [reservations, setReservations] = useState<BookReservation[]>([]);
   const [records, setRecords] = useState<BorrowRecord[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [members, setMembers] = useState<MemberWithCounts[]>([]);
@@ -42,13 +43,15 @@ export function CirculationPage({
   const loadCirculation = useCallback(async () => {
     setLoading(true);
     try {
-      const [reqRes, recRes, bookRes, memRes] = await Promise.all([
+      const [reqRes, resvRes, recRes, bookRes, memRes] = await Promise.all([
         api.getRequests(),
+        api.getReservations(),
         api.getRecords(),
         api.getBooks({ availability: 'available' }),
         api.getMembers({ role: 'student' }),
       ]);
       setRequests(reqRes.requests);
+      setReservations(resvRes.reservations);
       setRecords(recRes.records);
       setBooks(bookRes.books);
       setMembers(memRes.members);
@@ -116,8 +119,15 @@ export function CirculationPage({
   const handleReturn = async (rec: BorrowRecord) => {
     setBusyId(rec.id);
     try {
-      await api.returnRecord(rec.id);
-      showToast(`Accepted return for "${rec.bookTitle}". Copy restored to inventory.`, 'success');
+      const result = await api.returnRecord(rec.id);
+      if (result.promotedMemberName) {
+        showToast(
+          `Accepted return for "${rec.bookTitle}". Copy automatically held for waitlisted member ${result.promotedMemberName}.`,
+          'success'
+        );
+      } else {
+        showToast(`Accepted return for "${rec.bookTitle}". Copy restored to inventory.`, 'success');
+      }
       await loadCirculation();
     } catch (err: unknown) {
       showToast((err as Error).message || 'Could not process return.', 'error');
@@ -126,7 +136,36 @@ export function CirculationPage({
     }
   };
 
+  const handleFulfillReservation = async (resv: BookReservation) => {
+    setBusyId(resv.id);
+    try {
+      await api.fulfillReservation(resv.id, 14);
+      showToast(`Fulfilled reservation and issued "${resv.bookTitle}" to ${resv.userName}.`, 'success');
+      await loadCirculation();
+    } catch (err: unknown) {
+      showToast((err as Error).message || 'Unable to fulfill reservation.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancelReservation = async (resv: BookReservation) => {
+    setBusyId(resv.id);
+    try {
+      await api.cancelReservation(resv.id);
+      showToast(`Cancelled reservation for ${resv.userName}.`, 'info');
+      await loadCirculation();
+    } catch (err: unknown) {
+      showToast((err as Error).message || 'Could not cancel reservation.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const pendingRequests = requests.filter((r) => r.status === 'pending');
+  const activeReservations = reservations.filter(
+    (r) => r.status === 'ready_for_pickup' || r.status === 'waiting'
+  );
   const filteredRecords = records.filter((r) => {
     if (recordFilter === 'active') return r.status !== 'returned';
     if (recordFilter === 'overdue') return r.status !== 'returned' && r.isOverdue;
@@ -271,6 +310,78 @@ export function CirculationPage({
           )}
         </section>
       </div>
+
+      {/* Smart Reservation Queue & Waiting List */}
+      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden mb-6">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Smart Reservation Queue &amp; Waiting List</h2>
+            <p className="text-xs text-slate-500">
+              Returned books automatically promote the earliest waitlisted member to a 48-hour shelf hold.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums font-semibold text-violet-700">
+            <CalendarClock className="w-4 h-4" />
+            {activeReservations.length} active
+          </span>
+        </div>
+
+        {activeReservations.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            No active shelf holds or waitlisted reservations right now.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {activeReservations.map((resv) => {
+              const canFulfill = resv.status === 'ready_for_pickup' || resv.bookAvailableCopies > 0;
+              return (
+                <div
+                  key={resv.id}
+                  className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">{resv.bookTitle}</p>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Member: <strong>{resv.userName}</strong> ({resv.userStudentId ?? resv.userEmail})
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5 font-mono">
+                      {resv.status === 'ready_for_pickup'
+                        ? `Held for Pickup · Expires ${resv.expiresAt ? formatDate(resv.expiresAt) : '48h'}`
+                        : `Waitlist #${resv.queuePosition} · Reserved ${formatDate(resv.reservedAt)}`}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-xs font-semibold mr-2 ${
+                        resv.status === 'ready_for_pickup' ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {resv.status === 'ready_for_pickup' ? 'Ready for Pickup' : `Queue #${resv.queuePosition}`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyId === resv.id || !canFulfill}
+                      onClick={() => handleFulfillReservation(resv)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-violet-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Fulfill &amp; Issue
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === resv.id}
+                      onClick={() => handleCancelReservation(resv)}
+                      className="px-3 py-1.5 text-xs font-medium text-red-700 border border-red-200 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Active / Overdue / Returned Ledger */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">

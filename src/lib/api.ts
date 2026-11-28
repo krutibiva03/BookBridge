@@ -1,9 +1,14 @@
 import type {
+  Achievement,
   Book,
+  BookRecommendation,
+  BookReservation,
   BorrowRecord,
   BorrowRequest,
   Category,
   DashboardStats,
+  ReadingProgress,
+  ReadingStatus,
   ReportsData,
   UserProfile,
   UserRole,
@@ -148,6 +153,7 @@ export const api = {
     coverUrl: string;
     shelfLocation: string;
     publishedYear: number;
+    totalPages?: number;
     totalCopies: number;
     availableCopies: number;
   }) =>
@@ -167,6 +173,7 @@ export const api = {
       coverUrl: string;
       shelfLocation: string;
       publishedYear: number;
+      totalPages: number;
       totalCopies: number;
       availableCopies: number;
     }>
@@ -218,7 +225,11 @@ export const api = {
     }),
 
   returnRecord: (id: string) =>
-    apiFetch<{ success: boolean }>(`/api/records/${encodeURIComponent(id)}/return`, {
+    apiFetch<{
+      success: boolean;
+      promotedMemberName?: string | null;
+      newlyUnlocked?: { code: string; title: string }[];
+    }>(`/api/records/${encodeURIComponent(id)}/return`, {
       method: 'POST',
     }),
 
@@ -253,4 +264,62 @@ export const api = {
   getDashboardStats: () => apiFetch<DashboardStats>('/api/dashboard/stats'),
 
   getReports: () => apiFetch<ReportsData>('/api/reports'),
+
+  getRecommendations: (focus?: string) =>
+    apiFetch<{ recommendations: BookRecommendation[] }>('/api/recommendations', {
+      method: 'POST',
+      body: JSON.stringify({ focus: focus ?? '' }),
+    }),
+
+  getReadingProgress: () => apiFetch<{ progressList: ReadingProgress[] }>('/api/reading-progress'),
+
+  upsertReadingProgress: (payload: {
+    bookId: string;
+    currentPage: number;
+    totalPages?: number;
+    status?: ReadingStatus;
+    notes?: string;
+  }) =>
+    apiFetch<{ progress: ReadingProgress; newlyUnlocked: { code: string; title: string }[] }>(
+      '/api/reading-progress',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  getReservations: (bookId?: string) => {
+    const suffix = bookId ? `?bookId=${encodeURIComponent(bookId)}` : '';
+    return apiFetch<{ reservations: BookReservation[] }>(`/api/reservations${suffix}`);
+  },
+
+  createReservation: (bookId: string) =>
+    apiFetch<{ reservation: BookReservation }>('/api/reservations', {
+      method: 'POST',
+      body: JSON.stringify({ bookId }),
+    }),
+
+  cancelReservation: (id: string) =>
+    apiFetch<{ success: boolean }>(`/api/reservations/${encodeURIComponent(id)}/cancel`, {
+      method: 'PATCH',
+    }),
+
+  fulfillReservation: (id: string, dueDays = 14) =>
+    apiFetch<{ success: boolean; recordId: string }>(`/api/reservations/${encodeURIComponent(id)}/fulfill`, {
+      method: 'POST',
+      body: JSON.stringify({ dueDays }),
+    }),
+
+  getAchievements: () =>
+    apiFetch<{
+      achievements: Achievement[];
+      metrics: {
+        trackedBooks: number;
+        completedBooks: number;
+        totalPages: number;
+        categoriesExplored: number;
+        onTimeReturns: number;
+      };
+      newlyUnlocked: { code: string; title: string }[];
+    }>('/api/achievements'),
 };

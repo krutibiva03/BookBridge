@@ -254,7 +254,102 @@ begin
   set available_copies = least(total_copies, available_copies + 1), updated_at = now()
   where id = v_rec.book_id;
 
+  -- Smart Waiting List: promote earliest waiting reservation to ready_for_pickup (48h hold)
+  update public.book_reservations
+  set status = 'ready_for_pickup',
+      ready_at = now(),
+      expires_at = now() + interval '48 hours'
+  where id = (
+    select id from public.book_reservations
+    where book_id = v_rec.book_id and status = 'waiting'
+    order by reserved_at asc
+    limit 1
+  );
+
   insert into public.activity_logs (actor_id, action, entity_type, entity_id, summary)
   values (p_staff_id, 'return_book', 'borrow_record', v_rec.id, 'Accepted book return for record ' || v_rec.id);
 end;
 $$;
+
+-- ============================================================================
+-- 7. READING PROGRESS TRACKER
+-- ============================================================================
+alter table public.books add column if not exists total_pages integer not null default 320 check (total_pages >= 1);
+
+create table if not exists public.reading_progress (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  book_id uuid not null references public.books(id) on delete cascade,
+  current_page integer not null default 0 check (current_page >= 0),
+  total_pages integer not null default 320 check (total_pages >= 1),
+  status text not null default 'reading' check (status in ('not_started', 'reading', 'completed')),
+  notes text not null default '',
+  started_at timestamptz,
+  completed_at timestamptz,
+  updated_at timestamptz not null default now(),
+  unique (user_id, book_id)
+);
+
+create index if not exists idx_reading_progress_user on public.reading_progress(user_id);
+
+-- ============================================================================
+-- 8. SMART BOOK RESERVATION & WAITING LIST
+-- ============================================================================
+create table if not exists public.book_reservations (
+  id uuid primary key default gen_random_uuid(),
+  book_id uuid not null references public.books(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  status text not null default 'waiting' check (status in ('waiting', 'ready_for_pickup', 'fulfilled', 'cancelled', 'expired')),
+  queue_position integer not null default 1,
+  reserved_at timestamptz not null default now(),
+  ready_at timestamptz,
+  expires_at timestamptz,
+  fulfilled_at timestamptz
+);
+
+create index if not exists idx_book_reservations_queue on public.book_reservations(book_id, status, reserved_at);
+create index if not exists idx_book_reservations_user on public.book_reservations(user_id, status);
+
+-- ============================================================================
+-- 9. READING ACHIEVEMENTS & BADGES
+-- ============================================================================
+create table if not exists public.achievements (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  title text not null,
+  description text not null,
+  icon_name text not null default 'award',
+  metric_label text not null default 'Progress',
+  target_value integer not null default 1
+);
+
+create table if not exists public.user_achievements (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  achievement_id uuid not null references public.achievements(id) on delete cascade,
+  unlocked_at timestamptz not null default now(),
+  unique (user_id, achievement_id)
+);
+
+alter table public.reading_progress enable row level security;
+alter table public.book_reservations enable row level security;
+alter table public.achievements enable row level security;
+alter table public.user_achievements enable row level security;
+
+create policy "Reading progress own" on public.reading_progress
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "Reservations read own or staff" on public.book_reservations
+  for select using (auth.uid() = user_id or public.is_staff());
+create policy "Reservations student insert" on public.book_reservations
+  for insert with check (auth.uid() = user_id);
+create policy "Reservations student cancel" on public.book_reservations
+  for update using (auth.uid() = user_id and status in ('waiting', 'ready_for_pickup'))
+  with check (status = 'cancelled');
+create policy "Reservations staff manage" on public.book_reservations
+  for all using (public.is_staff());
+
+create policy "Achievements public read" on public.achievements for select using (true);
+create policy "User achievements read own or staff" on public.user_achievements
+  for select using (auth.uid() = user_id or public.is_staff());
+

@@ -16,6 +16,7 @@ interface BookFormState {
   coverUrl: string;
   shelfLocation: string;
   publishedYear: number;
+  totalPages: number;
   totalCopies: number;
   availableCopies: number;
 }
@@ -29,6 +30,7 @@ const EMPTY_BOOK_FORM: BookFormState = {
   coverUrl: '',
   shelfLocation: 'Stack A-1',
   publishedYear: 2025,
+  totalPages: 320,
   totalCopies: 3,
   availableCopies: 3,
 };
@@ -115,6 +117,7 @@ export function BooksPage({
       coverUrl: book.coverUrl,
       shelfLocation: book.shelfLocation,
       publishedYear: book.publishedYear,
+      totalPages: book.totalPages || 320,
       totalCopies: book.totalCopies,
       availableCopies: book.availableCopies,
     });
@@ -606,7 +609,7 @@ export function BooksPage({
                 </>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">Shelf Location</label>
                   <input
@@ -616,6 +619,19 @@ export function BooksPage({
                     className="w-full px-3.5 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
+                {isAdmin && (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1.5">Total Pages</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      value={form.totalPages}
+                      onChange={(e) => setForm({ ...form, totalPages: Math.max(1, Number(e.target.value)) })}
+                      className="w-full px-3.5 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                )}
                 {isAdmin && (
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">Total Copies</label>
